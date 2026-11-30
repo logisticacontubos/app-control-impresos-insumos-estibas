@@ -52,17 +52,30 @@
     // nuevas reciben una clave nueva.
     function nuevoIdemKey() { return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ("idem-" + Date.now() + "-" + Math.random()); }
 
-    // --- Calculadora de "Cantidad entregada" -------------------------
+    // --- Calculadora de "Cantidad entregada" / "Kg devuelto" ----------
     // Igual a la que ya se usa en el Corte mensual de inventario (mismo
     // parser propio, sin eval() y sin librerías nuevas): para cuando hay
-    // que sumar varios rollos/medidas sueltas antes de entregar, en vez de
-    // sumarlos de cabeza. Se guarda un estado por ID de requisición (en vez
-    // de por índice, como en el corte) porque aquí las tarjetas se
-    // identifican por su ID (p. ej. "IMP-0068").
+    // que sumar varios rollos/medidas sueltas antes de entregar o devolver,
+    // en vez de sumarlos de cabeza. Se guarda un estado por ID de
+    // requisición (en vez de por índice, como en el corte) porque aquí las
+    // tarjetas se identifican por su ID (p. ej. "IMP-0068"); las de
+    // devolución usan prefijo "dev-" para no compartir estado (ni el input
+    // de destino) con las de entrega del mismo ID.
+    //
+    // En computador también se puede escribir con el teclado físico (no
+    // solo a punta de clics con el mouse): los números, el punto, + - * /,
+    // Backspace (borra un caracter), Supr/Escape (limpia todo) y Enter
+    // (usa el total) funcionan igual que tocar el botón correspondiente —
+    // ver keydownCalc() más abajo.
     const calcState = {};
     function obtenerCalc(id) {
       if (!calcState[id]) calcState[id] = { abierto: false, expr: "" };
       return calcState[id];
+    }
+
+    function inputIdParaCalc(id) {
+      const s = String(id);
+      return s.indexOf("dev-") === 0 ? "inpDev-" + s.slice(4) : "inpCant-" + s;
     }
 
     function evaluarExpresion(expr) {
@@ -125,7 +138,7 @@
       return `
         <div class="panel-calc" id="panelCalc-${id}">
           <p class="titulo-calc">Suma cada rollo/medida y se arma el total solo</p>
-          <div class="expr-box" id="exprBox-${id}"></div>
+          <div class="expr-box" id="exprBox-${id}" tabindex="0"></div>
           <div class="total-calc"><span class="l">Total</span><span class="v" id="totalCalc-${id}">0</span></div>
           <div class="teclado-calc">
             ${teclas.map((t) => `<div class="tecla-calc ${clases[t] || ""}" data-id="${id}" data-tecla="${t}" style="touch-action:manipulation;">${t}</div>`).join("")}
@@ -135,6 +148,7 @@
             <button type="button" class="btn btn-secondary" data-calc-cancelar="${id}">Cancelar</button>
             <button type="button" class="btn btn-primary" data-calc-usar="${id}">Usar este total &#8594;</button>
           </div>
+          <p style="font-size:10.5px;color:var(--gris);text-align:center;margin:8px 0 0;">En computador también puedes escribir con el teclado: números, + − × ÷, Backspace, Supr para limpiar y Enter para usar el total.</p>
         </div>`;
     }
 
@@ -168,6 +182,21 @@
       pintarPanelCalc(id);
     }
 
+    // Traduce una tecla del TECLADO FÍSICO (no un clic en el botón en
+    // pantalla) a la misma acción que ya entiende teclaCalc — así entre
+    // mouse y teclado se comparte toda la lógica (parser, pintado, etc.)
+    // sin duplicar nada. Se ignora cualquier tecla que no sea parte de la
+    // calculadora (flechas, Tab, letras...) para no interferir con la
+    // navegación normal del navegador.
+    function keydownCalc(e, id) {
+      const k = e.key;
+      if (/^[0-9.]$/.test(k)) { teclaCalc(id, k); e.preventDefault(); return; }
+      if (k === "+" || k === "-" || k === "*" || k === "/") { teclaCalc(id, k); e.preventDefault(); return; }
+      if (k === "Backspace") { teclaCalc(id, "⌫"); e.preventDefault(); return; }
+      if (k === "Delete" || k === "Escape") { teclaCalc(id, "C"); e.preventDefault(); return; }
+      if (k === "Enter") { usarTotalCalc(id); e.preventDefault(); return; }
+    }
+
     function bindCalcListeners(id) {
       const panel = document.getElementById("panelCalc-" + id);
       if (!panel) return;
@@ -178,6 +207,11 @@
       if (btnCancelar) btnCancelar.addEventListener("click", () => cancelarCalc(id));
       const btnUsar = panel.querySelector("[data-calc-usar]");
       if (btnUsar) btnUsar.addEventListener("click", () => usarTotalCalc(id));
+      const cajaEl = document.getElementById("exprBox-" + id);
+      if (cajaEl) {
+        cajaEl.addEventListener("keydown", (e) => keydownCalc(e, id));
+        cajaEl.focus();
+      }
       pintarPanelCalc(id);
     }
 
@@ -200,16 +234,6 @@
       if (panel) panel.remove();
       const btnToggle = document.querySelector(`[data-calc-toggle="${id}"]`);
       if (btnToggle) btnToggle.textContent = "🧮 Usar calculadora";
-    }
-
-    // Las tarjetas de "Entregar" y las de "Registrar devolución" pueden
-    // mostrar el MISMO ID de requisición a la vez (una requisición ya
-    // entregada que sigue apareciendo ahí para su devolución) — por eso la
-    // calculadora de devolución usa una clave con prefijo "dev-" para no
-    // compartir estado (ni el input de destino) con la de entrega.
-    function inputIdParaCalc(id) {
-      const s = String(id);
-      return s.indexOf("dev-") === 0 ? "inpDev-" + s.slice(4) : "inpCant-" + s;
     }
 
     function usarTotalCalc(id) {
